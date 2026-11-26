@@ -45,10 +45,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .bars{display:flex;align-items:flex-end;gap:2px;height:96px;width:100%;justify-content:center}
 .bars i{display:block;width:40%;min-height:2px;border-radius:3px 3px 0 0}
 nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);align-items:end;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));z-index:4}
-nav button{background:none;color:var(--mute);padding:6px 0;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:8px}
+nav button{background:none;color:var(--mute);padding:6px 0;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:8px;position:relative}
 nav button.on{color:var(--ink)}nav button.on svg{stroke:var(--gold)}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 nav .plus{background:var(--gold);color:#fff;width:56px;height:56px;border-radius:50%;margin:-26px auto 0;font-size:30px;line-height:1;display:block;box-shadow:0 4px 12px rgba(27,31,59,.3)}
+.bdg{position:absolute;top:0;left:50%;background:var(--debt);color:#fff;font-style:normal;font-size:11px;min-width:18px;border-radius:9px;padding:0 5px;line-height:18px}
+#toast{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;z-index:20;background:var(--ink);color:#fff;border-right:4px solid var(--gold);border-radius:12px;padding:12px 14px;box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer}
 .sheet{position:fixed;inset:0;background:rgba(27,31,59,.55);display:none;align-items:flex-end;justify-content:center;z-index:9}
 .sheet.on{display:flex}
 .sheet>div{background:#fff;width:100%;max-width:620px;border-radius:18px 18px 0 0;padding:18px;display:grid;gap:10px;max-height:92vh;overflow:auto;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
@@ -77,6 +79,7 @@ import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,co
 const fb=initializeApp({apiKey:"AIzaSyDf_VnDfJNWgKSLJtFsIeeOVosSXPcivVk",authDomain:"alouka-debts.firebaseapp.com",projectId:"alouka-debts",storageBucket:"alouka-debts.firebasestorage.app",messagingSenderId:"278486865299",appId:"1:278486865299:web:6e496af2641f4c3d474466"});
 const auth=getAuth(fb),db=initializeFirestore(fb,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 const KEY='alouka_v1';
+let seen=+localStorage.getItem('alouka_seen')||Date.now(),logSeen=null,ready=false;try{localStorage.setItem('alouka_seen',seen)}catch(e){}
 const OWNER_EMAILS=['watenahmedsubhe@gmail.com'];
 const nm=e=>{e=String(e||'').trim().toLowerCase();const [l,d]=e.split('@');return (d==='gmail.com'||d==='googlemail.com')?l.split('+')[0].replace(/\./g,'')+'@gmail.com':e};
 let S={customers:[]},tab='home',view=null,cvTab='open',q='',user=null,guest=false,synced={},unsub=null,unsubCfg=null,first=true,shopId=null,ST=false,staffList=[],unsubSt=null,P=[],unsubP=null,ck='',pv=null,showAll=false;
@@ -87,7 +90,7 @@ try{const r=localStorage.getItem(CK);if(r)cfg={...cfg,...JSON.parse(r)}}catch(e)
 const wErr=e=>{console.error(e);if(e&&e.code==='permission-denied')alert('هذي العملية غير مسموحة لحسابك')};
 const me=()=>user?(user.displayName||user.email||''):'';
 const genTopic=()=>'alouka-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(36).padStart(2,'0')).join('');
-const notifyOwner=what=>{if(!ST||!cfg.ntfy)return;const msg=cfg.ntfyFull==='0'?me()+' سجّل حركة جديدة':me()+' '+what;try{fetch('https://ntfy.sh/'+encodeURIComponent(cfg.ntfy)+'?title='+encodeURIComponent('ديون العلي')+'&priority=4&tags=bell',{method:'POST',body:msg,keepalive:true}).catch(()=>{})}catch(e){}};
+const notifyOwner=what=>{if(!cfg.ntfy)return;const msg=cfg.ntfyFull==='0'?me()+' سجّل حركة جديدة':me()+' '+what;try{fetch('https://ntfy.sh/'+encodeURIComponent(cfg.ntfy)+'?title='+encodeURIComponent('ديون العلي')+'&priority=4&tags=bell',{method:'POST',body:msg,keepalive:true}).catch(()=>{})}catch(e){}};
 const saveCfg=()=>{try{localStorage.setItem(CK,JSON.stringify(cfg))}catch(e){}if(user&&!ST)setDoc(doc(db,'users',shopId,'settings','main'),cfg).catch(wErr)};
 const local=JSON.parse(JSON.stringify(S));
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('تعذّر الحفظ على هذا الجهاز')}
@@ -263,7 +266,7 @@ function dues(){
   return '<h2>الديون المفتوحة</h2>'+(all.length?'<div class="list">'+all.map(o=>'<div class="row" data-id="'+o.cid+'" tabindex="0"><div><div class="nm"><span class="num">'+(o.cno||'')+'</span>'+esc(o.cn)+'</div>'+(o.note?'<div class="what">🛒 '+esc(o.note)+'</div>':'')+(dueTxt(o)||'<span class="ph">بدون تاريخ</span>')+'</div><div class="amt owe">'+fmt(o.rem)+cu(o.cur)+'</div></div>').join('')+'</div>':'<div class="box empty">ما كو ديون مفتوحة.</div>');
 }
 function staffBox(){return '<h2>الموظفون</h2><div class="box">'+(staffList.length?staffList.map(s=>'<div class="tx" style="padding:8px 0;background:none"><div><b>'+esc(s.email)+'</b><small>'+(s.active?'مفعّل':'متوقّف')+'</small></div><div style="display:flex;gap:6px;align-self:center"><button data-st="'+esc(s.email)+'" style="color:var(--ink)">'+(s.active?'إيقاف':'تفعيل')+'</button><button data-sd="'+esc(s.email)+'">حذف</button></div></div>').join(''):'<div class="ph">ما كو موظفين بعد.</div>')+'<button class="ghost" id="gp" style="margin-top:10px;width:100%">📦 سحوبات الموظفين ('+P.filter(x=>x.status==='new').length+' عند الموظفين)</button><button class="gold" id="sa" style="margin-top:10px;width:100%">إضافة موظف</button></div>'}
-function more(){if(ST)return '<h2>الحساب</h2><div class="box"><div class="nm">'+esc(user?user.email||'':'')+'</div><div class="ph">حساب موظف: تسجيل ديون وتسديدات وزبائن جدد فقط.</div><button class="ghost" id="lo" style="margin-top:10px">تسجيل الخروج</button></div>';return (user?'<h2>الحساب</h2><div class="box"><div class="nm">'+esc(user.email||'')+'</div><div class="ph">بياناتك محفوظة بالسحابة تحت هذا الحساب</div><button class="ghost" id="lo" style="margin-top:10px">تسجيل الخروج</button></div>':'<h2>الحساب</h2><div class="box"><div class="ph">أنت تعمل بدون حساب. البيانات على هذا الجهاز فقط.</div><button class="gold" id="li" style="margin-top:10px;width:100%">الدخول بحساب جوجل</button></div>')+'<h2>الاشتراكات</h2><button class="gold" id="gs" style="width:100%">📺 اشتراكات القنوات الرياضية</button><h2>بيانات المحل</h2><div class="box"><div class="nm">'+esc(cfg.shop||'أحمد علوكه')+'</div><div class="ph">توقيع الرسائل: '+esc(cfg.sig)+(cfg.phone?' · '+esc(cfg.phone):'')+'</div>'+(cfg.ntfy?'<div class="ph" style="margin-top:6px">إشعارات الموظفين: مفعّلة · الرمز: <b dir="ltr" style="user-select:all">'+esc(cfg.ntfy)+'</b></div>':'<div class="ph" style="margin-top:6px">إشعارات الموظفين: غير مفعّلة</div>')+'<button class="ghost" id="cs" style="margin-top:10px">تعديل بيانات المحل</button></div>'+(user?staffBox():'')+'<h2>النسخ الاحتياطي</h2><div class="acts"><button class="ghost" id="ex">نسخة احتياطية</button><button class="ghost" id="im">استرجاع نسخة</button></div><div class="box ph">'+(user?'بياناتك على السحابة. هذي نسخة إضافية على جوالك.':'البيانات محفوظة على هذا الجهاز فقط. خذ نسخة احتياطية من وقت لوقت.')+'</div>'}
+function more(){if(ST)return '<h2>الحساب</h2><div class="box"><div class="nm">'+esc(user?user.email||'':'')+'</div><div class="ph">حساب موظف: تسجيل ديون وتسديدات وزبائن جدد فقط.</div>'+(cfg.ntfy?'<div class="ph" style="margin-top:6px">لإشعارات الجوال: ثبّت تطبيق ntfy واشترك بالرمز: <b dir="ltr" style="user-select:all">'+esc(cfg.ntfy)+'</b></div>':'')+'<button class="ghost" id="lo" style="margin-top:10px">تسجيل الخروج</button></div>';return (user?'<h2>الحساب</h2><div class="box"><div class="nm">'+esc(user.email||'')+'</div><div class="ph">بياناتك محفوظة بالسحابة تحت هذا الحساب</div><button class="ghost" id="lo" style="margin-top:10px">تسجيل الخروج</button></div>':'<h2>الحساب</h2><div class="box"><div class="ph">أنت تعمل بدون حساب. البيانات على هذا الجهاز فقط.</div><button class="gold" id="li" style="margin-top:10px;width:100%">الدخول بحساب جوجل</button></div>')+'<h2>الاشتراكات</h2><button class="gold" id="gs" style="width:100%">📺 اشتراكات القنوات الرياضية</button><h2>بيانات المحل</h2><div class="box"><div class="nm">'+esc(cfg.shop||'أحمد علوكه')+'</div><div class="ph">توقيع الرسائل: '+esc(cfg.sig)+(cfg.phone?' · '+esc(cfg.phone):'')+'</div>'+(cfg.ntfy?'<div class="ph" style="margin-top:6px">إشعارات الموظفين: مفعّلة · الرمز: <b dir="ltr" style="user-select:all">'+esc(cfg.ntfy)+'</b></div>':'<div class="ph" style="margin-top:6px">إشعارات الموظفين: غير مفعّلة</div>')+'<button class="ghost" id="cs" style="margin-top:10px">تعديل بيانات المحل</button></div>'+(user?staffBox():'')+'<h2>النسخ الاحتياطي</h2><div class="acts"><button class="ghost" id="ex">نسخة احتياطية</button><button class="ghost" id="im">استرجاع نسخة</button></div><div class="box ph">'+(user?'بياناتك على السحابة. هذي نسخة إضافية على جوالك.':'البيانات محفوظة على هذا الجهاز فقط. خذ نسخة احتياطية من وقت لوقت.')+'</div>'}
 function cust(c){
   const k=ST?'':ck,b=bal(c,k),op=opens(c,k),ob=ST?null:bal(c,k==='sub'?'':'sub');
   return '<button class="ghost" id="bk" style="margin-bottom:10px">رجوع</button><div class="box"><div class="nm"><span class="num">'+(c.no||'')+'</span>'+esc(c.name)+'</div><div class="ph">'+esc(c.phone||'بدون رقم')+'</div><strong class="'+(b.IQD>0||b.USD>0?'owe':'ok')+'" style="font-size:24px">'+balTxt(b)+'</strong>'+(ob&&(ob.IQD>0||ob.USD>0)?'<div class="ph">'+(k==='sub'?'عادي: ':'📺 اشتراكات: ')+balTxt(ob)+'</div>':'')+'</div>'
@@ -274,16 +277,25 @@ function cust(c){
   :(c.tx.filter(t=>inK(t,k)).length?'<div class="list">'+c.tx.filter(t=>inK(t,k)).reverse().map(t=>'<div class="tx"><div><b class="'+(t.type==='debt'?'owe':'ok')+'">'+(t.type==='debt'?'دين ':'تسديد ')+fmt(t.amt)+cu(t.cur)+'</b><small>'+new Date(t.ts).toLocaleDateString('en-GB')+(t.note?' · '+esc(t.note):'')+(t.by?' · '+esc(t.by):'')+'</small></div>'+(ST?'':'<div style="display:flex;gap:6px;align-self:center"><button data-e="'+t.id+'" style="color:var(--ink)" aria-label="تعديل">تعديل</button><button data-x="'+t.id+'" aria-label="حذف الحركة">حذف</button></div>')+'</div>').join('')+'</div>':'<div class="box empty">ما كو حركات بعد.</div>'))
   +(ST?'':'<div class="acts" style="margin-top:16px"><button class="ghost" id="ed">تعديل الزبون</button><button class="ghost" id="rm">حذف الزبون</button></div>');
 }
-const IC={home:'M3 11l9-8 9 8v10h-6v-6H9v6H3z',users:'M16 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21c0-4 4-6 8-6s8 2 8 6',dues:'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4',more:'M5 12h.01M12 12h.01M19 12h.01'};
+/* ===== السجل: آخر 10 تسديدات + آخر 10 ديون ===== */
+const IC={home:'M3 11l9-8 9 8v10h-6v-6H9v6H3z',users:'M16 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21c0-4 4-6 8-6s8 2 8 6',dues:'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4',more:'M5 12h.01M12 12h.01M19 12h.01',log:'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0'};
+const unread=()=>tab==='log'?0:S.customers.reduce((n,c)=>n+c.tx.filter(t=>t.ts>seen&&t.by!==me()).length,0);
+function toast(m){let e=$('#toast');if(!e){e=document.createElement('div');e.id='toast';e.onclick=()=>{tab='log';view=null;e.style.display='none';render();scrollTo(0,0)};document.body.appendChild(e)}e.textContent='🔔 '+m;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',7000)}
+function logv(){
+  const A=S.customers.flatMap(c=>c.tx.map(t=>({...t,c}))).sort((a,b)=>b.ts-a.ts);
+  const box=(ty,ti)=>{const L=A.filter(t=>t.type===ty).slice(0,10);return '<h2>'+ti+'</h2>'+(L.length?'<div class="list">'+L.map(t=>'<div class="row" data-id="'+t.c.id+'" data-k="'+(t.cat||'')+'"><div><div class="nm"><span class="num">'+(t.c.no||'')+'</span>'+esc(t.c.name)+(t.ts>logSeen&&t.by!==me()?' <span class="soon">● جديد</span>':'')+'</div>'+(t.note?'<div class="what">🛒 '+esc(t.note)+'</div>':'')+'<small class="ph">'+new Date(t.ts).toLocaleString('en-GB')+(t.by?' · '+esc(t.by):'')+'</small></div><div class="amt '+(ty==='debt'?'owe':'ok')+'">'+fmt(t.amt)+cu(t.cur)+(t.cat==='sub'?'<br>📺':'')+'</div></div>').join('')+'</div>':'<div class="box empty">لا توجد عمليات بعد.</div>')};
+  return (cfg.ntfy?'':'<div class="box ph" style="margin-bottom:8px">لإشعارات الجوال: فعّل «رمز إشعارات الموظفين» من المزيد ← تعديل بيانات المحل.</div>')+box('pay','🟢 آخر 10 عمليات تسديد')+box('debt','🔴 آخر 10 عمليات دين');
+}
 function render(){
   if(ST&&(tab==='home'||tab==='dues'||tab==='pull'||tab==='subs'))tab='cust';
   if(!ST&&ensureNo())save();
+  if(tab==='log'&&!view){if(logSeen==null)logSeen=seen;seen=Date.now();try{localStorage.setItem('alouka_seen',seen)}catch(e){}}
   const hb=document.querySelector('header b');if(hb)hb.textContent=cfg.shop||'أحمد علوكه';
   const a=$('#app'),c=view&&S.customers.find(x=>x.id===view);if(view&&!c)view=null;
-  a.innerHTML=c?cust(c):tab==='home'?home():tab==='cust'?customers():tab==='dues'?dues():tab==='pull'?pulls():tab==='subs'?subs():more();
-  const N=ST?[['cust','الزبائن'],0,['more','المزيد']]:[['home','الرئيسية'],['cust','الزبائن'],0,['dues','الاستحقاق'],['more','المزيد']];$('#nav').style.gridTemplateColumns='repeat('+N.length+',1fr)';
-  $('#nav').innerHTML=N.map(n=>n?'<button data-tab="'+n[0]+'" class="'+(!c&&(tab===n[0]||(n[0]==='more'&&(tab==='pull'||tab==='subs')))?'on':'')+'"><svg viewBox="0 0 24 24"><path d="'+IC[n[0]==='cust'?'users':n[0]]+'"/></svg>'+n[1]+'</button>':'<button class="plus" id="pl" aria-label="إضافة">+</button>').join('');
-  $('#nav').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;view=null;q='';pv=null;render();scrollTo(0,0)});
+  a.innerHTML=c?cust(c):tab==='home'?home():tab==='cust'?customers():tab==='dues'?dues():tab==='pull'?pulls():tab==='subs'?subs():tab==='log'?logv():more();
+  const N=ST?[['cust','الزبائن'],['log','السجل'],0,['more','المزيد']]:[['home','الرئيسية'],['cust','الزبائن'],['log','السجل'],0,['dues','الاستحقاق'],['more','المزيد']];$('#nav').style.gridTemplateColumns='repeat('+N.length+',1fr)';
+  $('#nav').innerHTML=N.map(n=>n?'<button data-tab="'+n[0]+'" class="'+(!c&&(tab===n[0]||(n[0]==='more'&&(tab==='pull'||tab==='subs')))?'on':'')+'"><svg viewBox="0 0 24 24"><path d="'+IC[n[0]==='cust'?'users':n[0]]+'"/></svg>'+n[1]+(n[0]==='log'&&unread()?'<i class="bdg">'+unread()+'</i>':'')+'</button>':'<button class="plus" id="pl" aria-label="إضافة">+</button>').join('');
+  $('#nav').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;view=null;q='';pv=null;logSeen=null;render();scrollTo(0,0)});
   $('#pl').onclick=()=>sheet('إضافة',[{k:'t',l:'شنو تريد تسجل؟',o:[['debt','دين جديد'],['pay','تسديد'],['cust','زبون جديد']]}],v=>{setTimeout(()=>v.t==='cust'?addCustomer():addTx(v.t),50)},'متابعة');
   a.querySelectorAll('.row[data-id]').forEach(r=>{const go=()=>{view=r.dataset.id;ck=r.dataset.k||'';cvTab='open';render();scrollTo(0,0)};r.onclick=go;r.onkeydown=e=>{if(e.key==='Enter')go()}});
   a.querySelectorAll('[data-wa]').forEach(b=>b.onclick=e=>{e.stopPropagation();wa(S.customers.find(x=>x.id===b.dataset.wa),0,b.dataset.k||'')});
@@ -343,7 +355,7 @@ onAuthStateChanged(auth,async u=>{
   if(unsubCfg){unsubCfg();unsubCfg=null}
   if(unsubSt){unsubSt();unsubSt=null}
   if(unsubP){unsubP();unsubP=null}
-  user=u;synced={};first=true;ST=false;shopId=null;staffList=[];P=[];pv=null;
+  user=u;synced={};first=true;ST=false;shopId=null;staffList=[];P=[];pv=null;ready=false;
   if(!u){local.customers=[];if(guest)render();else showLogin();return}
   shopId=u.uid;let chk=false;
   try{const d=await getDoc(doc(db,'invites',(u.email||'').toLowerCase()));if(d.exists()&&d.data().active&&d.data().ownerId!==u.uid){shopId=d.data().ownerId;ST=true}
@@ -360,6 +372,9 @@ onAuthStateChanged(auth,async u=>{
     if(first){first=false;
       if(!ST&&!arr.length&&local.customers.length){S=JSON.parse(JSON.stringify(local));save();render();return}}
     else if(snap.metadata.hasPendingWrites)return;
+    const old=new Set(S.customers.flatMap(c=>c.tx.map(t=>t.id)));
+    if(ready)arr.forEach(c=>c.tx.forEach(t=>{if(!old.has(t.id)&&t.by!==me()&&t.ts>Date.now()-12e4)toast((t.type==='debt'?'دين جديد ':'تسديد جديد ')+fmt(t.amt)+cu(t.cur)+' — '+c.name+(t.by?' ('+t.by+')':''))}));
+    ready=true;
     S.customers=arr;synced={};arr.forEach(c=>synced[c.id]=JSON.stringify(c));
     try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
     render();
