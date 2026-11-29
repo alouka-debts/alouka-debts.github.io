@@ -61,6 +61,7 @@ nav .plus{background:var(--gold);color:#fff;width:56px;height:56px;border-radius
 @media (prefers-reduced-motion:no-preference){.sheet>div{animation:up .18s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.5}}}
 .num{display:inline-block;min-width:26px;padding:1px 7px;margin-left:8px;border-radius:999px;background:#eee3c3;color:#7a5a12;font-size:12px;font-weight:700;text-align:center}
 .what{font-size:13px;color:#7a5a12;margin-top:2px;font-weight:600}
+.brk{margin-top:4px;font-size:13px;line-height:1.7}.brk .tt{font-weight:800;font-size:14px;border-top:1px dashed var(--line);margin-top:2px;padding-top:2px;color:var(--debt)}
 .pl{padding:12px;background:var(--card);border-bottom:1px solid var(--line)}.pl:last-child{border-bottom:0}.pl .what{margin:6px 0}
 </style>
 </head>
@@ -220,6 +221,17 @@ function editTx(c,id){
     if(v.k==='sub')t.cat='sub';else delete t.cat;
     save();render()},'التالي: مراجعة التعديل');
 }
+function shareList(){
+  sheet('إرسال قائمة الزبائن',[{k:'w',l:'منو تريد ترسل؟',o:[['all','كل الزبائن'],['debt','الذين عليهم ديون فقط']]},{k:'a',l:'شنو تكتب؟',o:[['n','الأسماء فقط'],['m','الأسماء مع المبالغ (محل + اشتراكات + المجموع)']]}],v=>{
+    let L=[...S.customers].sort((x,y)=>(x.no||0)-(y.no||0));
+    if(v.w==='debt')L=L.filter(c=>{const t=totBal(c);return t.IQD>0||t.USD>0});
+    if(!L.length){alert('ما كو زبائن بهذا الاختيار');return false}
+    const lines=L.map(c=>{let r=(c.no?c.no+'. ':'')+c.name;if(v.a==='m'){const b=bal(c),sb=bal(c,'sub'),t=totBal(c),p=[];if(b.IQD>0||b.USD>0)p.push('🛒 محل: '+balTxt(b));if(sb.IQD>0||sb.USD>0)p.push('📺 اشتراكات: '+balTxt(sb));if(p.length>1)p.push('المجموع: '+balTxt(t));r+=p.length?'\n   '+p.join('\n   '):'\n   مسدَّد'}return r});
+    const m='📋 *'+(cfg.shop||'أحمد علوكه')+'* — قائمة الزبائن ('+L.length+')\n'+new Date().toLocaleDateString('en-GB')+'\n\n'+lines.join('\n')+sigBlock();
+    if(navigator.share){navigator.share({text:m}).catch(()=>{})}
+    else{try{navigator.clipboard.writeText(m)}catch(e){}alert('تم نسخ القائمة، الصقها في المجموعة.');window.open('https://wa.me/?text='+encodeURIComponent(m),'_blank')}
+  },'إرسال');
+}
 function wa(c,full,k){
   const b=bal(c,k);if(!full&&b.IQD<=0&&b.USD<=0){alert('الزبون ما عليه مبلغ');return}
   let p=(c.phone||'').replace(/\D/g,'');if(!p){alert('أضف رقم موبايل للزبون أولاً');return}
@@ -231,7 +243,9 @@ function wa(c,full,k){
   window.open('https://wa.me/'+p+'?text='+encodeURIComponent(m),'_blank');
 }
 const whats=(c,k)=>{const n=[...new Set(opens(c,k).map(o=>o.note).filter(Boolean))];return n.length?n.slice(0,2).join('، ')+(n.length>2?' +'+(n.length-2):''):''};
-const custRow=(c,btn,k)=>{const b=bal(c,k),o=opens(c,k).filter(isLate),amt=balTxt(b),sb=(!ST&&!k)?bal(c,'sub'):null;return '<div class="row" data-id="'+c.id+'" data-k="'+(k||'')+'" tabindex="0"><div><div class="nm"><span class="num">'+(c.no||'')+'</span>'+esc(c.name)+'</div><div class="ph">'+(o.length?'<span class="late">متأخر '+o.length+'</span>':esc(c.phone||''))+'</div>'+(whats(c,k)?'<div class="what">🛒 '+esc(whats(c,k))+'</div>':'')+(sb&&(sb.IQD>0||sb.USD>0)?'<div class="what">📺 اشتراكات: '+balTxt(sb)+'</div>':'')+'</div><div style="display:flex;gap:8px;align-items:center"><div class="amt '+(b.IQD>0||b.USD>0?'owe':'ok')+'">'+amt+'</div>'+(btn&&(b.IQD>0||b.USD>0)?'<button class="wa" data-wa="'+c.id+'" data-k="'+(k||'')+'" aria-label="واتساب">واتساب</button>':'')+'</div></div>'};
+const pos=x=>Math.max(x,0);
+const totBal=c=>{const a=bal(c),s=bal(c,'sub');return{IQD:pos(a.IQD)+pos(s.IQD),USD:pos(a.USD)+pos(s.USD)}};
+const custRow=(c,btn,k)=>{const b=bal(c,k),o=opens(c,k).filter(isLate),amt=balTxt(b),sb=!k?bal(c,'sub'):null,hs=!!(sb&&(sb.IQD>0||sb.USD>0)),tb=hs?totBal(c):null;return '<div class="row" data-id="'+c.id+'" data-k="'+(k||'')+'" tabindex="0"><div><div class="nm"><span class="num">'+(c.no||'')+'</span>'+esc(c.name)+'</div><div class="ph">'+(o.length?'<span class="late">متأخر '+o.length+'</span>':esc(c.phone||''))+'</div>'+(whats(c,k)?'<div class="what">🛒 '+esc(whats(c,k))+'</div>':'')+(hs?'<div class="brk"><div>🛒 دين محل: <b>'+balTxt(b)+'</b></div><div>📺 دين اشتراكات: <b>'+balTxt(sb)+'</b></div><div class="tt">المجموع الكلي: '+balTxt(tb)+'</div></div>':'')+'</div><div style="display:flex;gap:8px;align-items:center">'+(hs?'':'<div class="amt '+(b.IQD>0||b.USD>0?'owe':'ok')+'">'+amt+'</div>')+(btn&&(b.IQD>0||b.USD>0)?'<button class="wa" data-wa="'+c.id+'" data-k="'+(k||'')+'" aria-label="واتساب">واتساب</button>':'')+'</div></div>'};
 function home(){
   const all=S.customers.flatMap(c=>opens(c)),late=all.filter(isLate),soon=all.filter(o=>o.due&&dueMs(o)>=T&&dueMs(o)<=T+7*D);
   const t={IQD:0,USD:0},ts={IQD:0,USD:0};S.customers.forEach(c=>{const b=bal(c),s=bal(c,'sub');t.IQD+=Math.max(b.IQD,0);t.USD+=Math.max(b.USD,0);ts.IQD+=Math.max(s.IQD,0);ts.USD+=Math.max(s.USD,0)});
@@ -258,8 +272,8 @@ function subs(){
   +'<button class="ghost" id="sall" style="width:100%;margin-top:10px">'+(showAll?'عرض المقترحة فقط':'عرض كل الديون المفتوحة')+'</button>';
 }
 function customers(){
-  const L=S.customers.filter(c=>(c.name.includes(q)||String(c.no)===dig(q).trim())).sort((x,y)=>bal(y).IQD-bal(x).IQD);
-  return '<input id="s" placeholder="ابحث عن زبون" value="'+esc(q)+'" style="margin-bottom:12px">'+(L.length?'<div class="list">'+L.map(c=>custRow(c)).join('')+'</div>':'<div class="box empty">'+(S.customers.length?'ما كو زبون بهذا الاسم.':'ما كو زبائن بعد. اضغط + وأضف زبون.')+'</div>')+'<button class="gold" id="nc" style="width:100%;margin-top:12px">زبون جديد</button>';
+  const L=S.customers.filter(c=>(c.name.includes(q)||String(c.no)===dig(q).trim())).sort((x,y)=>totBal(y).IQD-totBal(x).IQD);
+  return '<input id="s" placeholder="ابحث عن زبون" value="'+esc(q)+'" style="margin-bottom:12px">'+(L.length?'<div class="list">'+L.map(c=>custRow(c)).join('')+'</div>':'<div class="box empty">'+(S.customers.length?'ما كو زبون بهذا الاسم.':'ما كو زبائن بعد. اضغط + وأضف زبون.')+'</div>')+'<button class="gold" id="nc" style="width:100%;margin-top:12px">زبون جديد</button>'+(ST?'':'<button class="ghost" id="shr" style="width:100%;margin-top:10px">📤 إرسال قائمة الزبائن إلى مجموعة</button>');
 }
 function dues(){
   const all=S.customers.flatMap(c=>opens(c)).sort((a,b)=>(a.due?dueMs(a):9e15)-(b.due?dueMs(b):9e15));
@@ -301,6 +315,7 @@ function render(){
   a.querySelectorAll('[data-wa]').forEach(b=>b.onclick=e=>{e.stopPropagation();wa(S.customers.find(x=>x.id===b.dataset.wa),0,b.dataset.k||'')});
   const s=$('#s');if(s)s.oninput=e=>{q=e.target.value;const p=e.target.selectionStart;render();const n=$('#s');n.focus();n.setSelectionRange(p,p)};
   if($('#nc'))$('#nc').onclick=()=>addCustomer();
+  if($('#shr'))$('#shr').onclick=shareList;
   if($('#pn'))$('#pn').onclick=()=>addPull(pv);
   if($('#pb'))$('#pb').onclick=()=>{if(pv)pv=null;else tab='more';render();scrollTo(0,0)};
   if($('#pnb'))$('#pnb').onclick=()=>{tab='pull';pv=null;render();scrollTo(0,0)};
