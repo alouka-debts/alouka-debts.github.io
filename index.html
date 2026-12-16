@@ -63,6 +63,11 @@ nav .plus{background:var(--gold);color:#fff;width:56px;height:56px;border-radius
 .what{font-size:13px;color:#7a5a12;margin-top:2px;font-weight:600}
 .brk{margin-top:4px;font-size:13px;line-height:1.7}.brk .tt{font-weight:800;font-size:14px;border-top:1px dashed var(--line);margin-top:2px;padding-top:2px;color:var(--debt)}
 .pl{padding:12px;background:var(--card);border-bottom:1px solid var(--line)}.pl:last-child{border-bottom:0}.pl .what{margin:6px 0}
+.pt{width:100%;border-collapse:collapse;background:var(--card)}
+.pt th,.pt td{border:1px solid var(--line);padding:10px;text-align:right;vertical-align:middle}
+.pt th{background:var(--ink);color:#fff}.pt .q{width:64px;text-align:center;font-weight:700}
+.pt td small{display:block;color:var(--mute);margin-top:4px}
+.pt .ab td{padding:6px;border-bottom:3px solid var(--line)}.pt .ab div{display:flex;gap:6px;flex-wrap:wrap}.pt .ab button{flex:1;font-size:13px;padding:8px}
 </style>
 </head>
 <body>
@@ -147,25 +152,33 @@ const donePull=(id,cn)=>setDoc(doc(db,'users',shopId,'pulls',id),{status:'done',
 function addPull(em){
   const opts=staffList.map(s=>[s.email,s.email]);
   if(!opts.length){alert('أضف موظفاً أولاً من شاشة المزيد');return}
-  sheet('تسجيل سحب موظف',[{k:'s',l:'الموظف',o:opts,v:em||opts[0][0]},{k:'d',l:'البضاعة المسحوبة (مثلاً: راوتر + كيبل 20م)'}],v=>{
-    if(!v.d){alert('اكتب البضاعة المسحوبة');return false}
-    const p={id:uid(),items:v.d,status:'new',staff:v.s,by:me(),ts:Date.now()};
+  sheet('تسجيل سحب موظف',[{k:'s',l:'الموظف',o:opts,v:em||opts[0][0]},{k:'d',l:'نوع البضاعة أو الحاجة (مثلاً: راوتر)'},{k:'q',l:'العدد',m:'decimal',v:'1'}],v=>{
+    if(!v.d){alert('اكتب نوع البضاعة');return false}
+    const n=num(v.q);if(!(n>0)){alert('اكتب عدداً صحيحاً أكبر من صفر');return false}
+    const p={id:uid(),items:v.d,qty:n,status:'new',staff:v.s,by:me(),ts:Date.now()};
     setDoc(doc(db,'users',shopId,'pulls',p.id),p).catch(wErr);
     pv=v.s;tab='pull';render()},'سجّل السحب');
+}
+const pullTxt=x=>x.items+(x.qty&&x.qty!==1?' × '+x.qty:'');
+function editPull(x){
+  sheet('تعديل السحب',[{k:'d',l:'نوع البضاعة أو الحاجة',v:x.items},{k:'q',l:'العدد',m:'decimal',v:String(x.qty||1)}],v=>{
+    const n=num(v.q);if(!v.d||!(n>0)){alert('اكتب نوع البضاعة وعدداً صحيحاً');return false}
+    setDoc(doc(db,'users',shopId,'pulls',x.id),{items:v.d,qty:n},{merge:true}).catch(wErr)},'حفظ التعديل');
 }
 function convPull(x){
   const opts=[['','— زبون جديد (اكتب اسمه تحت) —']].concat(S.customers.slice().sort((a,b)=>(a.no||0)-(b.no||0)).map(c=>[c.id,(c.no?c.no+'. ':'')+c.name]));
   sheet('تحويل البضاعة إلى زبون',[{k:'c',l:'الزبون',o:opts},{k:'n',l:'اسم زبون جديد (إذا لم يكن بالقائمة)'}],v=>{
     const c=v.c?S.customers.find(z=>z.id===v.c):null;
     if(!c&&!v.n){alert('اختر زبوناً من القائمة أو اكتب اسم زبون جديد');return false}
-    setTimeout(()=>c?addTx('debt',c.id,{d:x.items,pull:x.id}):addCustomer({n:v.n,d:x.items,pull:x.id}),50)},'متابعة');
+    setTimeout(()=>c?addTx('debt',c.id,{d:pullTxt(x),pull:x.id}):addCustomer({n:v.n,d:pullTxt(x),pull:x.id}),50)},'متابعة');
 }
 function pulls(){
   const em=[...new Set(staffList.map(s=>s.email).concat(P.map(sk).filter(Boolean)))];
   const bk='<button class="ghost" id="pb" style="margin-bottom:10px">رجوع</button>',add='<button class="gold" id="pn" style="width:100%;margin-bottom:12px">+ تسجيل سحب جديد</button>';
   if(!pv)return bk+'<h2>📦 سحوبات الموظفين</h2>'+add+(em.length?'<div class="list">'+em.map(e=>{const n=P.filter(x=>sk(x)===e&&x.status==='new').length;return '<div class="row" data-pv="'+esc(e)+'"><div class="nm">'+esc(e)+'</div><div class="'+(n?'late':'ph')+'">'+(n?n+' عند الموظف':'لا يوجد')+'</div></div>'}).join('')+'</div>':'<div class="box empty">ما كو موظفين. أضفهم من شاشة المزيد.</div>');
   const L=P.filter(x=>sk(x)===pv).sort((a,b)=>b.ts-a.ts);
-  return bk+'<h2>📦 '+esc(pv)+'</h2>'+add+(L.length?'<div class="list">'+L.map(x=>'<div class="pl"><div style="display:flex;justify-content:space-between;gap:8px"><span class="what" style="margin:0">🛒 '+esc(x.items)+'</span><span class="'+(x.status==='new'?'late':'ok')+'" style="font-size:12px;font-weight:700;flex:none">'+(x.status==='new'?'عند الموظف':'تم صرفه'+(x.toName?' ← '+esc(x.toName):''))+'</span></div><small style="color:var(--mute)">'+new Date(x.ts).toLocaleString('en-GB')+(x.cname?' · الزبون: '+esc(x.cname):'')+'</small><div class="acts" style="margin:8px 0 0">'+(x.status==='new'?'<button class="red" data-pd="'+x.id+'">حوّله لزبون</button><button class="ghost" data-pk="'+x.id+'">تم بدون دين</button>':'')+'<button class="ghost" style="'+(x.status==='new'?'':'grid-column:1/-1')+'" data-px="'+x.id+'">حذف</button></div></div>').join('')+'</div>':'<div class="box empty">ما كو بضاعة مسحوبة على هذا الموظف.</div>');
+  const rows=L.map(x=>{const nw=x.status==='new';return '<tr><td>'+esc(x.items)+'<small>'+new Date(x.ts).toLocaleDateString('en-GB')+' · <span class="'+(nw?'late':'ok')+'">'+(nw?'عند الموظف':'تم صرفه'+(x.toName?' ← '+esc(x.toName):''))+'</span></small></td><td class="q">'+(x.qty||1)+'</td></tr><tr class="ab"><td colspan="2"><div>'+(nw?'<button class="red" data-pd="'+x.id+'">حوّله لزبون</button><button class="ghost" data-pk="'+x.id+'">تم بدون دين</button>':'')+'<button class="ghost" data-pe="'+x.id+'">تعديل</button><button class="ghost" data-px="'+x.id+'">حذف</button></div></td></tr>'}).join('');
+  return bk+'<h2>📦 '+esc(pv)+'</h2>'+add+(L.length?'<table class="pt"><thead><tr><th>نوع البضاعة / الحاجة</th><th class="q">العدد</th></tr></thead><tbody>'+rows+'</tbody></table>':'<div class="box empty">ما كو بضاعة مسحوبة على هذا الموظف.</div>');
 }
 function addCustomer(pre){
   const F=[{k:'n',l:'الاسم',v:(pre&&pre.n)||''},{k:'p',l:'رقم الموبايل (اختياري)',t:'tel',m:'tel'},{k:'a',l:'دين أول (اختياري) — المبلغ',m:'decimal'},{k:'u',l:'العملة',o:[['IQD','دينار'],['USD','دولار']]}];
@@ -327,6 +340,7 @@ function render(){
   if($('#sall'))$('#sall').onclick=()=>{showAll=!showAll;render()};
   a.querySelectorAll('[data-pv]').forEach(r=>r.onclick=()=>{pv=r.dataset.pv;render();scrollTo(0,0)});
   a.querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>{const x=P.find(p=>p.id===b.dataset.pd);if(x)convPull(x)});
+  a.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>{const x=P.find(p=>p.id===b.dataset.pe);if(x)editPull(x)});
   a.querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>donePull(b.dataset.pk,''));
   a.querySelectorAll('[data-px]').forEach(b=>b.onclick=()=>{if(confirm('تحذف هذا السحب؟'))deleteDoc(doc(db,'users',shopId,'pulls',b.dataset.px)).catch(wErr)});
   const findTx=s=>{const [ci,ti]=s.split(':'),cc=S.customers.find(x=>x.id===ci);return {cc,t:cc&&cc.tx.find(x=>x.id===ti)}};
